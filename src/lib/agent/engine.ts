@@ -192,7 +192,7 @@ export function buildOutfit(task: Task): OutfitResult {
   const style = task.style ?? PROFILE.defaultStyle;
   const wantsDress = task.categories.includes("dress");
   const slots: Category[] = wantsDress ? ["coat", "dress", "shoes"] : ["coat", "top", "bottom", "shoes"];
-  const forceBuy = new Set(task.categories.filter((c) => c !== "dress"));
+  const forceBuy = new Set<Category>(task.categories.filter((c) => c !== "dress"));
   let remaining = task.budget;
   const result: OutfitSlot[] = [];
   for (const slot of slots) {

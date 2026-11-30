@@ -21,7 +21,7 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const clearTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
-  useEffect(() => clearTimers, []);
+  
 
   const send = useCallback((text: string) => {
     const v = text.trim();
