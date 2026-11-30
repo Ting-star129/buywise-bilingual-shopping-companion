@@ -19,3 +19,17 @@ export function offerOn(p: Product, platform: Platform): PriceBreakdown | undefi
   const l = p.listings.find((x) => x.platform === platform);
   return l ? priceListing(l) : undefined;
 }
+
+export function allOffers(p: import("./catalog").Product) {
+  return p.listings.map((l) => {
+    let final = l.price - l.coupon;
+    if (l.threshold > 0 && l.price >= l.threshold) final -= l.reduction;
+    return {
+      platform: l.platform,
+      price: l.price,
+      coupon: l.coupon,
+      reduction: l.reduction,
+      final: Math.max(0, final),
+    };
+  });
+}
