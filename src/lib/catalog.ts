@@ -127,7 +127,6 @@ export const CATALOG: Product[] = [
     highlight: { zh: "垂感好，显腿长", en: "Fluid drape, lengthens legs" },
     risk: { zh: "需要熨烫保持折线", en: "Needs pressing to keep the crease" },
     listings: [L("taobao", 289, 20), L("jd", 299, 0, 299, 30)] },
-];
   { id: "scarf-camel", image: coatOat, category: "top", brand: "MOLLY STUDIO", material: "wool", woolPct: 80, color: "camel", styles: ["commute", "casual"], quality: 4.5,
     name: { zh: "驼色羊毛围巾", en: "Camel wool scarf" },
     materialNote: { zh: "80% 羊毛，柔软亲肤", en: "80% wool, soft against skin" },
@@ -152,6 +151,7 @@ export const CATALOG: Product[] = [
     highlight: { zh: "尖头拉长腿线，通勤约会两用", en: "Pointed toe elongates legs, work or date night" },
     risk: { zh: "尖头款需磨合", en: "Pointed toe needs break-in" },
     listings: [L("taobao", 759, 50), L("jd", 779, 0, 700, 80)] },
+];
 
 export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(CATALOG.map((p) => [p.id, p]));
 export const getProduct = (id: string) => PRODUCT_BY_ID[id];

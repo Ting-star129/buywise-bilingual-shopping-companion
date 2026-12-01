@@ -47,7 +47,14 @@ function Experience() {
     if (q && !sentInitial.current) { sentInitial.current = true; agent.send(q); }
   }, [q, agent]);
 
-  useEffect(() => { if (initialScenario) agent.reset(initialScenario); }, [initialScenario]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Reset only when the scenario in the URL changes later; on first load the hook already starts with it,
+  // and resetting here would wipe the question carried over from the home page.
+  const lastScenario = useRef(initialScenario);
+  useEffect(() => {
+    if (lastScenario.current === initialScenario) return;
+    lastScenario.current = initialScenario;
+    if (initialScenario) agent.reset(initialScenario);
+  }, [initialScenario]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (s: ScenarioId) => { agent.reset(s); setDrawer(false); setMobileTab("chat"); };
   const newTask = () => { agent.reset(null); setDrawer(false); setMobileTab("chat"); };

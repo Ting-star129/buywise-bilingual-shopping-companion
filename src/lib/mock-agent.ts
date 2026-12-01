@@ -1,7 +1,7 @@
 import type { ScenarioId } from "./scenarios";
 import { SCENARIO_PRODUCTS, OUTFIT_WARDROBE, OUTFIT_GAPS } from "./products";
 import { inferScenario as infer } from "./agent/parse";
-import { CATALOG } from "./catalog";
+import { CATALOG, type Platform } from "./catalog";
 import { allOffers } from "./pricing";
 
 export const PROGRESS_STEP_COUNT = 6;
@@ -12,35 +12,27 @@ export const BUDGET = 2000;
 export const buildMockReply = (scenario: ScenarioId) => ({
   scenario,
   productIds: SCENARIO_PRODUCTS[scenario],
-  type: "standard" as const,
 });
 
-// price 场景：跨平台比价数据
-export const buildPriceReply = (scenario: ScenarioId) => {
-  const ids = SCENARIO_PRODUCTS[scenario];
-  const focusId = ids[0]; // 取第一个商品做主比价
-  const product = CATALOG.find((p) => p.id === focusId);
-  if (!product) return { scenario, type: "price" as const, rows: [], bestPlatform: "", productIds: ids };
+export type PriceData = {
+  rows: { platform: Platform; price: number; coupon: number; reduction: number; final: number }[];
+  bestPlatform: Platform;
+  bestFinal: number;
+  saving: number;
+};
 
-  const offers = allOffers(product);
-  const sorted = [...offers].sort((a, b) => a.final - b.final);
-  const best = sorted[0];
-
+// price 场景：跨平台比价数据（取场景第一个商品做主比价）
+export const buildPriceReply = (scenario: ScenarioId): { scenario: ScenarioId; productIds: string[]; priceData?: PriceData } => {
+  const productIds = SCENARIO_PRODUCTS[scenario];
+  const product = CATALOG.find((p) => p.id === productIds[0]);
+  const rows = product ? allOffers(product).sort((a, b) => a.final - b.final) : [];
+  const best = rows[0];
+  const worst = rows[rows.length - 1];
+  if (!best || !worst) return { scenario, productIds };
   return {
     scenario,
-    type: "price" as const,
-    productName: product.name,
-    rows: sorted.map((o) => ({
-      platform: o.platform,
-      price: o.price,
-      coupon: o.coupon,
-      reduction: o.reduction,
-      final: o.final,
-    })),
-    bestPlatform: best.platform,
-    bestFinal: best.final,
-    saving: sorted[sorted.length - 1].final - best.final,
-    productIds: ids,
+    productIds,
+    priceData: { rows, bestPlatform: best.platform, bestFinal: best.final, saving: worst.final - best.final },
   };
 };
 

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScenarioId } from "@/lib/scenarios";
-import { buildMockReply, inferScenario, PROGRESS_STEP_COUNT } from "@/lib/mock-agent";
+import { buildMockReply, buildPriceReply, inferScenario, PROGRESS_STEP_COUNT, type PriceData } from "@/lib/mock-agent";
 
 export type StepStatus = "pending" | "running" | "done";
 export type ChatMessage =
   | { id: number; role: "user"; text: string }
-  | { id: number; role: "agent"; scenario: ScenarioId; productIds: string[] };
+  | { id: number; role: "agent"; scenario: ScenarioId; productIds: string[]; priceData?: PriceData };
 
 const idle = (): StepStatus[] => Array.from({ length: PROGRESS_STEP_COUNT }, () => "pending");
 
@@ -21,7 +21,6 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const clearTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
-  
 
   const send = useCallback((text: string) => {
     const v = text.trim();
@@ -41,7 +40,7 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
     }
     timers.current.push(setTimeout(() => {
       setSteps(Array.from({ length: PROGRESS_STEP_COUNT }, () => "done"));
-      const reply = buildMockReply(sc);
+      const reply = sc === "price" ? buildPriceReply(sc) : buildMockReply(sc);
       setMessages((m) => [...m, { id: nextId.current++, role: "agent", ...reply }]);
       setBusy(false);
     }, PROGRESS_STEP_COUNT * STEP_MS));
