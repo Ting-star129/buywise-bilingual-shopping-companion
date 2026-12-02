@@ -22,18 +22,20 @@ export type PriceData = {
 };
 
 // price 场景：跨平台比价数据（取场景第一个商品做主比价）
-export const buildPriceReply = (scenario: ScenarioId): { scenario: ScenarioId; productIds: string[]; priceData?: PriceData } => {
-  const productIds = SCENARIO_PRODUCTS[scenario];
-  const product = CATALOG.find((p) => p.id === productIds[0]);
+/** Cross-platform comparison for one product, cheapest first. */
+export const priceDataFor = (productId: string | undefined): PriceData | undefined => {
+  const product = CATALOG.find((p) => p.id === productId);
   const rows = product ? allOffers(product).sort((a, b) => a.final - b.final) : [];
   const best = rows[0];
   const worst = rows[rows.length - 1];
-  if (!best || !worst) return { scenario, productIds };
-  return {
-    scenario,
-    productIds,
-    priceData: { rows, bestPlatform: best.platform, bestFinal: best.final, saving: worst.final - best.final },
-  };
+  if (!best || !worst) return undefined;
+  return { rows, bestPlatform: best.platform, bestFinal: best.final, saving: worst.final - best.final };
+};
+
+export const buildPriceReply = (scenario: ScenarioId): { scenario: ScenarioId; productIds: string[]; priceData?: PriceData } => {
+  const productIds = SCENARIO_PRODUCTS[scenario];
+  const priceData = priceDataFor(productIds[0]);
+  return priceData ? { scenario, productIds, priceData } : { scenario, productIds };
 };
 
 // outfit 场景：三段结构

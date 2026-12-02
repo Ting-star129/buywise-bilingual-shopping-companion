@@ -5,6 +5,7 @@ import { SCENARIO_IDS, type ScenarioId } from "@/lib/scenarios";
 import { PRODUCTS } from "@/lib/products";
 import { OUTFIT_WARDROBE, OUTFIT_GAPS } from "@/lib/products";
 import type { ChatMessage, StepStatus } from "@/hooks/use-shopping-agent";
+import { alternatives, availableActions, type QuickAction } from "@/lib/quick-actions";
 import { SCENARIO_IMAGES } from "@/components/site/ScenarioCard";
 import { LogoMark } from "@/components/site/Logo";
 import { AgentProgress } from "./AgentProgress";
@@ -23,6 +24,8 @@ type Props = {
   onClear: () => void;
   onPickScenario: (s: ScenarioId) => void;
   onToggleCart: (id: string) => void;
+  onSwap: (messageId: number, productId: string) => void;
+  onAction: (action: QuickAction, label: string) => void;
 };
 
 // 比价结论卡片
@@ -188,6 +191,7 @@ export function ChatWindow(p: Props) {
   }, [p.messages.length, p.busy]);
   const sc = p.scenario ? t.scenario[p.scenario] : null;
   const started = p.messages.length > 0;
+  const lastId = p.messages[p.messages.length - 1]?.id;
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -279,7 +283,7 @@ export function ChatWindow(p: Props) {
                     <LogoMark className="h-8 w-8" />
                     <div className="min-w-0 flex-1 space-y-3">
                       <p className="text-sm leading-relaxed">
-                        {t.scenario[m.scenario].replyIntro}
+                        {m.note ? t.exp.actionReply[m.note] : t.scenario[m.scenario].replyIntro}
                       </p>
 
                       {/* outfit 场景：三段结构 */}
@@ -310,16 +314,19 @@ export function ChatWindow(p: Props) {
                           />
                           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                             {m.productIds.map((id) => {
-                              const prod = PRODUCTS[id];
-                              return prod ? (
-                                <ProductCard
-                                  key={id}
-                                  product={prod}
-                                  added={p.cart.includes(id)}
-                                  onToggle={() => p.onToggleCart(id)}
-                                />
-                              ) : null;
-                            })}
+                            const prod = PRODUCTS[id];
+                            return prod ? (
+                              <ProductCard
+                                key={id}
+                                product={prod}
+                                added={p.cart.includes(id)}
+                                onToggle={() => p.onToggleCart(id)}
+                                {...(alternatives(id, m.productIds).length > 0
+                                  ? { onSwap: () => p.onSwap(m.id, id) }
+                                  : {})}
+                              />
+                            ) : null;
+                          })}
                           </div>
                         </div>
                       ) : (
@@ -333,9 +340,28 @@ export function ChatWindow(p: Props) {
                                 product={prod}
                                 added={p.cart.includes(id)}
                                 onToggle={() => p.onToggleCart(id)}
+                                {...(alternatives(id, m.productIds).length > 0
+                                  ? { onSwap: () => p.onSwap(m.id, id) }
+                                  : {})}
                               />
                             ) : null;
                           })}
+                        </div>
+                      )}
+
+                      {/* 快捷调整：只出现在最新一条推荐下方 */}
+                      {m.id === lastId && !p.busy && m.scenario !== "outfit" && availableActions(m.productIds).length > 0 && (
+                        <div role="group" aria-label={t.exp.actionsLabel} className="flex flex-wrap gap-2">
+                          {availableActions(m.productIds).map((a) => (
+                            <button
+                              key={a}
+                              type="button"
+                              onClick={() => p.onAction(a, t.exp.actions[a])}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium transition-all hover:border-primary/40 hover:bg-primary-soft active:scale-95"
+                            >
+                              <Sparkles className="h-3 w-3 text-primary" /> {t.exp.actions[a]}
+                            </button>
+                          ))}
                         </div>
                       )}
 

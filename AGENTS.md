@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Rules that change which products a recommendation shows (swap, cheaper, add a category) are pure functions in `src/lib/quick-actions.ts`, tested in `src/test/quick-actions.test.ts`; components and the agent hook only call them. Why: the same rule must drive card buttons and suggestion chips.

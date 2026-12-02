@@ -83,7 +83,7 @@ function Experience() {
         <main className={`min-w-0 flex-1 ${mobileTab === "panel" ? "hidden md:block" : ""}`}>
           <ChatWindow
             scenario={agent.scenario} taskTitle={agent.taskTitle} messages={agent.messages} steps={agent.steps} busy={agent.busy} cart={agent.cart}
-            initialInput="" onSend={agent.send} onClear={agent.clearChat} onPickScenario={pick} onToggleCart={agent.toggleCart}
+            initialInput="" onSend={agent.send} onClear={agent.clearChat} onPickScenario={pick} onToggleCart={agent.toggleCart} onSwap={agent.swapProduct} onAction={agent.act}
           />
         </main>
         {mobileTab === "panel" && <div className="min-w-0 flex-1 md:hidden">{panel()}</div>}

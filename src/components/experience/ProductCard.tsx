@@ -1,5 +1,8 @@
-import { Check, Plus } from "lucide-react";
+import { useState } from "react";
+import { Check, ChevronDown, Plus, RefreshCw } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { getProduct } from "@/lib/catalog";
+import { allOffers } from "@/lib/pricing";
 import type { Product } from "@/lib/products";
 
 const yuan = (n: number) => `¥${n.toLocaleString()}`;
@@ -9,8 +12,14 @@ export function PlatformTag({ platform }: { platform: Product["platform"] }) {
   return <span className="rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium backdrop-blur">{t.platforms[platform]}</span>;
 }
 
-export function ProductCard({ product, added, onToggle }: { product: Product; added: boolean; onToggle: () => void }) {
+const ghost = "inline-flex flex-1 whitespace-nowrap items-center justify-center gap-1 rounded-full border border-border px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-all hover:border-primary/40 hover:text-foreground active:scale-95";
+
+/** onSwap is passed only when another product of the same kind is available. */
+export function ProductCard({ product, added, onToggle, onSwap }: { product: Product; added: boolean; onToggle: () => void; onSwap?: () => void }) {
   const { t, lang } = useI18n();
+  const [showPrices, setShowPrices] = useState(false);
+  const source = getProduct(product.id);
+  const offers = source ? allOffers(source).sort((a, b) => a.final - b.final) : [];
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card transition-all hover:-translate-y-0.5 hover:shadow-lift">
       <div className="relative aspect-square overflow-hidden bg-surface">
@@ -43,6 +52,28 @@ export function ProductCard({ product, added, onToggle }: { product: Product; ad
           {added ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
           {added ? t.product.added : t.product.add}
         </button>
+        <div className="mt-2 flex gap-2">
+          {onSwap && (
+            <button type="button" onClick={onSwap} className={ghost}>
+              <RefreshCw className="h-3 w-3" /> {t.product.swap}
+            </button>
+          )}
+          {offers.length > 1 && (
+            <button type="button" onClick={() => setShowPrices((v) => !v)} aria-expanded={showPrices} className={ghost}>
+              {t.product.prices} <ChevronDown className={`h-3 w-3 transition-transform ${showPrices ? "rotate-180" : ""}`} />
+            </button>
+          )}
+        </div>
+        {showPrices && (
+          <ul className="mt-2 space-y-1 rounded-lg bg-surface px-2.5 py-2 text-xs">
+            {offers.map((o, i) => (
+              <li key={o.platform} className={`flex items-center justify-between gap-2 ${i === 0 ? "font-semibold text-primary" : "text-muted-foreground"}`}>
+                <span className="min-w-0 truncate">{t.platforms[o.platform]}{i === 0 ? ` · ${t.product.best}` : ""}</span>
+                <span className="shrink-0">{yuan(o.final)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </article>
   );

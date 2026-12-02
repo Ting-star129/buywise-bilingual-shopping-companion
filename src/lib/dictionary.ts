@@ -146,6 +146,13 @@ const zh = {
     panelTab: "购物面板",
     toastAdded: "已加入购物清单",
     toastSoon: "该功能将在后续版本开放",
+    actionsLabel: "快速调整",
+    actions: { cheaper: "换成更便宜的", refresh: "换一批看看", shoes: "再加一双鞋" },
+    actionReply: {
+      cheaper: "已换成同品类里更省钱的选择：",
+      refresh: "换了一批同品类的备选：",
+      shoes: "已为这套搭配加上一双鞋：",
+    },
   },
   product: {
     add: "加入清单",
@@ -155,6 +162,9 @@ const zh = {
     match: "匹配度",
     ad: "广告",
     reason: "推荐理由",
+    swap: "换一件",
+    prices: "比价",
+    best: "最低",
   },
   scenario: {
     plan: {
@@ -340,6 +350,13 @@ const en: Dict = {
     panelTab: "Shopping",
     toastAdded: "Added to your list",
     toastSoon: "Coming in a later version",
+    actionsLabel: "Quick adjustments",
+    actions: { cheaper: "Show cheaper options", refresh: "Show different picks", shoes: "Add a pair of shoes" },
+    actionReply: {
+      cheaper: "Here are more affordable picks in the same categories:",
+      refresh: "Here is a fresh set in the same categories:",
+      shoes: "I added a pair of shoes to go with these:",
+    },
   },
   product: {
     add: "Add",
@@ -349,6 +366,9 @@ const en: Dict = {
     match: "Match",
     ad: "Ad",
     reason: "Why",
+    swap: "Swap",
+    prices: "Prices",
+    best: "Best",
   },
   scenario: {
     plan: {
