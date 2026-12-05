@@ -6,7 +6,7 @@ export type QuickAction = "cheaper" | "refresh" | "shoes";
 export const QUICK_ACTIONS: QuickAction[] = ["cheaper", "refresh", "shoes"];
 
 // Accessories filed under a clothing category in the demo catalog; never offered in place of a garment.
-const NOT_A_SWAP = new Set(["scarf-camel", "belt-black"]);
+export const NOT_A_SWAP = new Set(["scarf-camel", "belt-black"]);
 
 export const finalPrice = (id: string): number => {
   const p = getProduct(id);
