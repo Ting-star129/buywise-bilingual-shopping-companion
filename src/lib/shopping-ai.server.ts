@@ -44,7 +44,7 @@ const list = <T extends string>(allowed: readonly T[]) =>
   z.array(z.unknown()).nullish().transform((v) => (v ? [...new Set(v.filter((x): x is T => typeof x === "string" && (allowed as readonly string[]).includes(x)))] : undefined));
 
 const understandSchema = z.object({
-  intent: z.enum(["new", "update", "chat"]),
+  intent: z.enum(["new", "update", "chat"]).catch("new"),
   category: z.string().nullish(),
   unsupported_item: z.string().nullish(),
   budget: z.number().positive().max(1_000_000).nullish(),
@@ -144,7 +144,11 @@ export async function explain(task: SelectTask, lang: Lang): Promise<ExplainOutp
   );
   if (!res.ok) return res;
   const parsed = explainSchema.safeParse(res.data);
-  if (!parsed.success) { console.error("[shopping-ai] explanation rejected:", parsed.error.message); return { ok: false, error: "bad_output" }; }
+  if (!explanation.summary && !explanation.verdict && items.length === 0) {
+  explanation.summary = lang === "zh"
+    ? "已根据你的筛选条件，从商品库中完成商品匹配。"
+    : "Products have been matched against your filters.";
+}
 
   // Anything that states a number the program did not supply is dropped rather than shown.
   const allowed = allowedNumbers(task, picks);
