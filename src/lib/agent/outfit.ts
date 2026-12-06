@@ -32,11 +32,11 @@ const CLOTHING_RULES: {
   },
   {
     category: "top",
-    terms: ["白衬衫", "衬衫", "针织衫", "毛衣", "打底衫", "T恤"],
+    terms: ["针织衫", "打底衫", "毛衣", "衬衫", "T恤", "上衣"],
   },
   {
     category: "bottom",
-    terms: ["直筒裤", "阔腿裤", "牛仔裤", "西裤", "半身裙", "裤子"],
+    terms: ["直筒裤", "阔腿裤", "牛仔裤", "半身裙", "西裤", "裤子"],
   },
   {
     category: "dress",
@@ -44,58 +44,107 @@ const CLOTHING_RULES: {
   },
   {
     category: "shoes",
-    terms: ["短靴", "长靴", "运动鞋", "乐福鞋", "高跟鞋", "鞋子"],
+    terms: ["运动鞋", "乐福鞋", "高跟鞋", "短靴", "长靴", "鞋子"],
   },
 ];
 
 const COLORS = [
-  "藏青色", "米色", "驼色", "棕色",
-  "黑色", "白色", "灰色", "蓝色",
+  "藏青色",
+  "米白色",
+  "深灰色",
+  "浅灰色",
+  "米色",
+  "驼色",
+  "棕色",
+  "黑色",
+  "白色",
+  "灰色",
+  "蓝色",
+  "红色",
+  "绿色",
+  "粉色",
 ];
 
 function extractOwnedClothes(input: string): OwnedClothing[] {
-  const result: OwnedClothing[] = [];
-  const seen = new Set<string>();
-
-  // 只将明确表达拥有的内容识别为已有衣物
   const ownershipMatch = input.match(
-    /(?:我有|我已经有|我衣柜里有|衣柜里有|已有|现有单品包括|我的衣柜有)([\s\S]*?)(?:，|。|；|想|希望|需要搭配|帮我搭配|$)/i
+    /(?:我衣柜里有|我已经有|我有|衣柜里有|已有|现有单品包括|我的衣柜有)([\s\S]*?)(?=(?:[，,]?\s*(?:我想|想要|想搭配|希望|需要|帮我|请帮我|搭配一套|用于))|[。；;!?！？]|$)/i
   );
 
-  if (!ownershipMatch) return result;
+  if (!ownershipMatch) return [];
 
   const ownedText = ownershipMatch[1];
+  const candidates: {
+    start: number;
+    end: number;
+    category: Category;
+    term: string;
+  }[] = [];
 
   for (const rule of CLOTHING_RULES) {
     for (const term of rule.terms) {
       let from = 0;
 
       while (true) {
-        const index = ownedText.indexOf(term, from);
-        if (index < 0) break;
+        const start = ownedText.indexOf(term, from);
+        if (start < 0) break;
 
-        const prefix = ownedText.slice(
-          Math.max(0, index - 5),
-          index
-        );
+        candidates.push({
+          start,
+          end: start + term.length,
+          category: rule.category,
+          term,
+        });
 
-        const color = COLORS.find((c) => prefix.includes(c));
-        const name = `${color ?? ""}${term}`;
-        const key = `${rule.category}:${name}`;
-
-        if (!seen.has(key)) {
-          seen.add(key);
-          result.push({
-            id: `owned-${result.length + 1}`,
-            name,
-            category: rule.category,
-            ...(color ? { color } : {}),
-          });
-        }
-
-        from = index + term.length;
+        from = start + term.length;
       }
     }
+  }
+
+  // 优先保留较长的衣物名称，避免同一件衣服重复识别
+  candidates.sort(
+    (a, b) =>
+      a.start - b.start ||
+      b.term.length - a.term.length
+  );
+
+  const accepted: typeof candidates = [];
+
+  for (const candidate of candidates) {
+    const overlaps = accepted.some(
+      (item) =>
+        candidate.start < item.end &&
+        candidate.end > item.start
+    );
+
+    if (!overlaps) accepted.push(candidate);
+  }
+
+  const result: OwnedClothing[] = [];
+  const seen = new Set<string>();
+
+  for (const item of accepted) {
+    // 只在当前单品前面的文本中识别颜色，避免串到上一件衣服
+    const previousText = ownedText
+      .slice(0, item.start)
+      .split(/[、,，和及]/)
+      .pop() ?? "";
+
+    const color = COLORS.find((value) =>
+      previousText.includes(value)
+    );
+
+    const name = `${color ?? ""}${item.term}`;
+    const key = `${item.category}:${name}`;
+
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    result.push({
+      id: `owned-${result.length + 1}`,
+      name,
+      category: item.category,
+      ...(color ? { color } : {}),
+    });
   }
 
   return result;
@@ -118,11 +167,23 @@ export function buildDynamicOutfit(
 ): DynamicOutfitResult {
   const owned = extractOwnedClothes(input);
 
+  // 没有识别到已有衣物时，不擅自判断用户缺少什么
+  if (owned.length === 0) {
+    return {
+      owned: [],
+      gaps: [],
+      summary: {
+        zh: "暂时没有识别到明确的已有衣物。请告诉我你已经拥有的衣服，例如：我有米色大衣、黑色直筒裤和白衬衫。",
+        en: "I couldn't identify specific owned clothes. Please describe your wardrobe, for example: I own a beige coat, black straight-leg trousers and a white shirt.",
+      },
+    };
+  }
+
   const ownedCategories = new Set(
     owned.map((item) => item.category)
   );
 
-  // 有连衣裙时不强制推荐裤子或上衣
+  // 有连衣裙时，不强制推荐裤子或上衣
   const requiredCategories: Category[] =
     ownedCategories.has("dress")
       ? ["coat", "shoes"]
@@ -130,30 +191,20 @@ export function buildDynamicOutfit(
 
   const gaps = requiredCategories
     .filter((category) => !ownedCategories.has(category))
-    .map((category) => {
-      const products = recommendProducts(category);
+    .map((category) => ({
+      category,
+      label: CATEGORY_LABEL[category],
+      reason: {
+        zh: `根据你提供的衣橱信息，暂未识别到${CATEGORY_LABEL[category].zh}，可以考虑补充。`,
+        en: `No ${CATEGORY_LABEL[category].en.toLowerCase()} was identified in your wardrobe details.`,
+      },
+      productIds: recommendProducts(category),
+    }));
 
-      return {
-        category,
-        label: CATEGORY_LABEL[category],
-        reason: {
-          zh: `根据你提供的衣橱信息，暂未识别到${CATEGORY_LABEL[category].zh}，可以考虑补充。`,
-          en: `No ${CATEGORY_LABEL[category].en.toLowerCase()} was identified in your wardrobe details.`,
-        },
-        productIds: products,
-      };
-    });
-
-  const summary: Text = owned.length
-    ? {
-        zh: `已识别到 ${owned.length} 件已有单品。搭配时优先使用你的衣物，只补充真正缺少的品类。`,
-        en: `Identified ${owned.length} owned items. Your clothes are prioritised, and only missing categories are suggested.`,
-      }
-    : {
-        zh: "暂时没有识别到明确的已有衣物。请告诉我你已经拥有的衣服，我再帮你分析搭配缺口。",
-        en: "I couldn't identify specific owned clothes. Please describe your wardrobe so I can analyse the gaps.",
-      };
+  const summary: Text = {
+    zh: `已识别到 ${owned.length} 件已有单品。搭配时优先使用你的衣物，只补充真正缺少的品类。`,
+    en: `Identified ${owned.length} owned items. Your clothes are prioritised, and only missing categories are suggested.`,
+  };
 
   return { owned, gaps, summary };
 }
-
