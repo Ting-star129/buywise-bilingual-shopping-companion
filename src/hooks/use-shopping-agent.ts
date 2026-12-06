@@ -20,8 +20,7 @@ import {
   type DynamicOutfitResult,
 } from "@/lib/agent/outfit";
 import { parseMessage } from "@/lib/agent/parse";
-import { CATALOG, type Category } from "@/lib/catalog";
-import { bestOffer } from "@/lib/pricing";
+import type { Category } from "@/lib/catalog";
 import {
   emptyTask,
   applyPatch,
