@@ -346,40 +346,67 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
     [busy, scenario, messages, run, lang],
   );
 
+
   const act = useCallback(
     (action: QuickAction, label: string) => {
       if (busy) return;
-      const last = [...messages].reverse().find((m) => m.role === "agent");
-      if (!last || last.role !== "agent") return;
+
+      const last = [...messages].reverse().find(
+        (m): m is Extract<ChatMessage, { role: "agent" }> =>
+          m.role === "agent",
+      );
+      if (!last) return;
 
       const filters = last.filters ?? currentFilters.current;
-      let nextIds = last.productIds;
+      const originalIds = last.productIds;
+      let nextIds = [...originalIds];
 
-      if (action === "refresh") {
-        nextIds = last.productIds.map((id) =>
-          alternatives(id, last.productIds, filters)[0] ?? id,
-        );
-      } else if (action === "cheaper") {
-        nextIds = last.productIds.map((id) => {
-          const price = finalPrice(id);
-          return alternatives(id, last.productIds, filters).find(
-            (candidate) => finalPrice(candidate) < price,
-          ) ?? id;
+      if (action === "refresh" || action === "cheaper") {
+        // 先排除全部旧商品，再逐个挑选不同的新商品。
+        const taken = new Set(originalIds);
+        nextIds = originalIds.map((id) => {
+          const currentPrice = finalPrice(id);
+
+          const candidates = alternatives(
+            id,
+            [...taken],
+            filters,
+          );
+
+          const candidate = action === "cheaper"
+            ? candidates
+                .filter((candidateId) => finalPrice(candidateId) < currentPrice)
+                .sort((a, b) => finalPrice(b) - finalPrice(a))[0]
+            : candidates[0];
+
+          if (!candidate) {
+            return id;
+          }
+
+          taken.add(candidate);
+          return candidate;
         });
       } else {
         nextIds = filters.categories?.length
-          ? last.productIds
-          : applyAction(action, last.productIds);
+          ? originalIds
+          : applyAction(action, originalIds);
       }
 
       run(
         label,
         last.scenario,
-        buildReply(last.scenario, nextIds, action, undefined, filters),
+        buildReply(
+          last.scenario,
+          nextIds,
+          action,
+          undefined,
+          filters,
+        ),
       );
     },
     [busy, messages, run],
   );
+
 
   const swapProduct = useCallback(
     (messageId: number, productId: string) => {
