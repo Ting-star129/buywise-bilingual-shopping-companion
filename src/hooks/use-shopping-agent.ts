@@ -22,6 +22,18 @@ import {
 import { parseMessage } from "@/lib/agent/parse";
 import { CATALOG, type Category } from "@/lib/catalog";
 import { bestOffer } from "@/lib/pricing";
+import {
+  emptyTask,
+  applyPatch,
+  selectProducts,
+  type SelectTask,
+  type TaskPatch,
+} from "@/lib/select";
+import {
+  understandRequest,
+  explainRecommendations,
+} from "@/lib/shopping-ai.functions";
+import { useI18n } from "@/lib/i18n";
 
 export type StepStatus = "pending" | "running" | "done";
 
@@ -36,6 +48,8 @@ export type AgentReply = {
   outfit?: DynamicOutfitResult;
   note?: QuickAction;
   filters?: ProductFilters;
+  aiSummary?: string;
+  aiReasons?: Record<string, string>;
 };
 
 function buildReply(
@@ -44,17 +58,17 @@ function buildReply(
   note?: QuickAction,
   outfit?: DynamicOutfitResult,
   filters?: ProductFilters,
+  aiSummary?: string,
+  aiReasons?: Record<string, string>,
 ): AgentReply {
   const reply: AgentReply = { scenario, productIds };
-
-  const priceData =
-    scenario === "price" ? priceDataFor(productIds[0]) : undefined;
-
+  const priceData = scenario === "price" ? priceDataFor(productIds[0]) : undefined;
   if (priceData) reply.priceData = priceData;
   if (note) reply.note = note;
   if (outfit) reply.outfit = outfit;
   if (filters) reply.filters = filters;
-
+  if (aiSummary) reply.aiSummary = aiSummary;
+  if (aiReasons) reply.aiReasons = aiReasons;
   return reply;
 }
 
@@ -72,88 +86,69 @@ function mergeCategories(
   return previous.filter((category) => !incoming.includes(category));
 }
 
-function getFilteredProducts(
-  filters: ProductFilters,
-  parsed: ReturnType<typeof parseMessage>,
-): string[] {
-  return CATALOG
-    .filter((product) => {
-      if (
-        filters.categories?.length &&
-        !filters.categories.includes(product.category)
-      ) {
-        return false;
-      }
-
-      const offer = bestOffer(product);
-      if (!offer) return false;
-
-      // 预算是硬性条件，绝不展示超预算商品
-      if (filters.budget !== undefined && offer.final > filters.budget) {
-        return false;
-      }
-
-      if (parsed.style && !product.styles.includes(parsed.style)) return false;
-      if (parsed.material && product.material !== parsed.material) return false;
-      if (parsed.color && product.color !== parsed.color) return false;
-
-      if (parsed.platforms.length > 0) {
-        const hasPlatform = product.listings.some((listing) =>
-          parsed.platforms.includes(listing.platform),
-        );
-        if (!hasPlatform) return false;
-
-        if (
-          parsed.platformOnly &&
-          !product.listings.some((listing) =>
-            parsed.platforms.includes(listing.platform),
-          )
-        ) {
-          return false;
-        }
-      }
-
-      return true;
-    })
-    .sort((a, b) => {
-      const qualityDiff = b.quality - a.quality;
-      if (qualityDiff !== 0) return qualityDiff;
-      return (bestOffer(a)?.final ?? Infinity) -
-        (bestOffer(b)?.final ?? Infinity);
-    })
-    .map((product) => product.id);
+function taskToFilters(task: SelectTask): ProductFilters {
+  return {
+    ...(task.category ? { categories: [task.category] } : {}),
+    ...(task.budget !== undefined ? { budget: task.budget } : {}),
+  };
 }
 
-function getFallbackProducts(
-  scenario: ScenarioId,
-  filters: ProductFilters,
-): string[] {
-  const defaults: Record<ScenarioId, string[]> = {
-    plan: ["coat-oat", "sweater", "boots"],
-    select: ["coat-grey", "coat-oat", "coat-navy"],
-    price: ["sneakers", "chelsea", "coat-oat"],
-    outfit: [],
+function fallbackPatch(value: string, current: SelectTask): TaskPatch {
+  const parsed = parseMessage(value, undefined);
+  const patch: TaskPatch = {
+    intent: current.category || current.budget !== undefined ? "update" : "new",
   };
 
-  return defaults[scenario].filter((id) => {
-    const product = CATALOG.find((item) => item.id === id);
-    if (!product) return false;
+  if (parsed.categories.length) {
+    patch.category = parsed.categories[0];
+  }
+  if (parsed.budget !== undefined) {
+    patch.budget = parsed.budget;
+    patch.budgetStrict = /以内|不超过|最多|under|at most/i.test(value);
+  }
+  if (parsed.material) patch.materials = [parsed.material];
+  if (parsed.style) patch.styles = [parsed.style];
+  if (parsed.color) patch.colors = [parsed.color];
+  if (parsed.platforms.length) patch.platforms = parsed.platforms;
 
-    if (
-      filters.categories?.length &&
-      !filters.categories.includes(product.category)
-    ) {
-      return false;
-    }
+  // 明确的“羊毛大衣”需求必须锁定大衣品类和羊毛材质。
+  if (/羊毛.*大衣|大衣.*羊毛|wool.*coat|coat.*wool/i.test(value)) {
+    patch.category = "coat";
+    patch.materials = ["wool"];
+  }
+  if (/只推荐大衣|只要大衣|只看大衣/i.test(value)) {
+    patch.category = "coat";
+  }
+  return patch;
+}
 
-    const price = bestOffer(product)?.final ?? Infinity;
-    if (filters.budget !== undefined && price > filters.budget) return false;
+function normalizeTask(task: SelectTask, value: string): SelectTask {
+  const next = { ...task };
+  if (/羊毛.*大衣|大衣.*羊毛|wool.*coat|coat.*wool/i.test(value)) {
+    next.category = "coat";
+    next.materials = ["wool"];
+    delete next.unsupportedItem;
+  }
+  if (/只推荐大衣|只要大衣|只看大衣/i.test(value)) {
+    next.category = "coat";
+    delete next.unsupportedItem;
+  }
+  return next;
+}
 
-    return true;
-  });
+function getHistory(messages: ChatMessage[]) {
+  return messages
+    .slice(-6)
+    .map((m) => ({
+      role: m.role === "user" ? "user" as const : "assistant" as const,
+      content: m.role === "user"
+        ? m.text.slice(0, 300)
+        : `Recommended product IDs: ${m.productIds.join(", ")}`.slice(0, 300),
+    }));
 }
 
 export function useShoppingAgent(initialScenario: ScenarioId | null) {
+  const { lang } = useI18n();
   const [scenario, setScenario] = useState<ScenarioId | null>(initialScenario);
   const [taskTitle, setTaskTitle] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -163,6 +158,7 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
   const nextId = useRef(1);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const currentFilters = useRef<ProductFilters>({});
+  const currentTask = useRef<SelectTask>(emptyTask());
 
   const clearTimers = () => {
     timers.current.forEach(clearTimeout);
@@ -184,7 +180,6 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
       setSteps(idle());
 
       const STEP_MS = 450;
-
       for (let i = 0; i < PROGRESS_STEP_COUNT; i++) {
         timers.current.push(
           setTimeout(() => {
@@ -199,9 +194,7 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
 
       timers.current.push(
         setTimeout(() => {
-          setSteps(
-            Array.from({ length: PROGRESS_STEP_COUNT }, () => "done"),
-          );
+          setSteps(Array.from({ length: PROGRESS_STEP_COUNT }, () => "done"));
           setMessages((items) => [
             ...items,
             { id: nextId.current++, role: "agent", ...reply },
@@ -214,105 +207,167 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
   );
 
   const send = useCallback(
-    (text: string) => {
+    async (text: string) => {
       const value = text.trim();
       if (!value || busy) return;
 
-      const sc = scenario ?? inferScenario(value);
-      const parsed = parseMessage(value, sc);
+      const hinted = inferScenario(value);
+      const sc: ScenarioId =
+        hinted ?? (scenario === "outfit" ? "outfit" : scenario === "price" ? "price" : "select");
 
       if (sc === "outfit") {
         const previousInputs = messages
-          .filter(
-            (message): message is Extract<ChatMessage, { role: "user" }> =>
-              message.role === "user",
-          )
-          .map((message) => message.text);
-
-        const outfitInput = [...previousInputs, value].join("，");
-        const outfit = buildDynamicOutfit(outfitInput);
+          .filter((m): m is Extract<ChatMessage, { role: "user" }> => m.role === "user")
+          .map((m) => m.text);
+        const outfit = buildDynamicOutfit([...previousInputs, value].join("，"));
         const productIds = outfit.gaps.flatMap((gap) => gap.productIds);
-
         run(value, sc, buildReply(sc, productIds, undefined, outfit));
         return;
       }
 
-      const previousFilters = currentFilters.current;
-      const categories = mergeCategories(
-        previousFilters.categories ?? [],
-        parsed.categories,
-        parsed.catOp,
-      );
+      setBusy(true);
+      setSteps(idle());
 
-      const filters: ProductFilters = {
-        ...(categories.length ? { categories } : {}),
-        ...(parsed.budget !== undefined
-          ? { budget: parsed.budget }
-          : previousFilters.budget !== undefined
-            ? { budget: previousFilters.budget }
-            : {}),
-      };
+      try {
+        const shown = messages
+          .filter((m): m is Extract<ChatMessage, { role: "agent" }> => m.role === "agent")
+          .flatMap((m) => m.productIds)
+          .slice(-6);
 
-      currentFilters.current = filters;
+        let patch: TaskPatch;
+        let aiAvailable = false;
 
-      let productIds = getFilteredProducts(filters, parsed);
+        try {
+          const understood = await understandRequest({
+            data: {
+              text: value.slice(0, 500),
+              task: currentTask.current,
+              history: getHistory(messages),
+              shown,
+            },
+          });
 
-      // 如果用户没有提出新筛选条件，沿用上一轮的条件和商品范围
-      if (
-        productIds.length === 0 &&
-        parsed.categories.length === 0 &&
-        parsed.budget === undefined &&
-        !parsed.style &&
-        !parsed.material &&
-        !parsed.color &&
-        parsed.platforms.length === 0
-      ) {
-        productIds = getFallbackProducts(sc, filters);
+          if (understood.ok) {
+            patch = understood.patch;
+            aiAvailable = true;
+          } else {
+            console.warn("[BuyWise] DeepSeek request parser failed:", understood.error);
+            patch = fallbackPatch(value, currentTask.current);
+          }
+        } catch (error) {
+          console.error("[BuyWise] DeepSeek parser call failed:", error);
+          patch = fallbackPatch(value, currentTask.current);
+        }
+
+        // 本地规则兜底，避免模型漏掉明确的品类和材质。
+        const localPatch = fallbackPatch(value, currentTask.current);
+        if (localPatch.category) patch.category = localPatch.category;
+        if (localPatch.materials) patch.materials = localPatch.materials;
+        if (localPatch.budget !== undefined) {
+          patch.budget = localPatch.budget;
+          patch.budgetStrict = localPatch.budgetStrict;
+        }
+
+        let nextTask = applyPatch(currentTask.current, patch);
+        nextTask = normalizeTask(nextTask, value);
+        currentTask.current = nextTask;
+
+        const selected = selectProducts(nextTask);
+        const picks = selected.picks.slice(0, 3);
+        const productIds = sc === "price"
+          ? picks.slice(0, 1).map((p) => p.productId)
+          : picks.map((p) => p.productId);
+
+        let aiSummary = "";
+        const aiReasons: Record<string, string> = {};
+
+        if (aiAvailable && productIds.length > 0) {
+          try {
+            const explained = await explainRecommendations({
+              data: { task: nextTask, lang },
+            });
+            if (explained.ok) {
+              aiSummary = explained.explanation.summary || "";
+              for (const item of explained.explanation.items) {
+                aiReasons[item.productId] = item.reason;
+              }
+            } else {
+              console.warn("[BuyWise] DeepSeek explanation failed:", explained.error);
+            }
+          } catch (error) {
+            console.error("[BuyWise] DeepSeek explanation call failed:", error);
+          }
+        }
+
+        const filters = taskToFilters(nextTask);
+        currentFilters.current = filters;
+
+        const reply = buildReply(
+          sc,
+          productIds,
+          undefined,
+          undefined,
+          filters,
+          aiSummary,
+          aiReasons,
+        );
+
+        setTaskTitle((prev) =>
+          prev ?? (value.length > 18 ? `${value.slice(0, 18)}…` : value),
+        );
+        setMessages((items) => [
+          ...items,
+          { id: nextId.current++, role: "user", text: value },
+          { id: nextId.current++, role: "agent", ...reply },
+        ]);
+        setScenario(sc);
+        setSteps(Array.from({ length: PROGRESS_STEP_COUNT }, () => "done"));
+      } catch (error) {
+        console.error("[BuyWise] Shopping request failed:", error);
+        const parsed = fallbackPatch(value, currentTask.current);
+        currentTask.current = applyPatch(currentTask.current, parsed);
+        const selected = selectProducts(currentTask.current);
+        const ids = selected.picks.slice(0, sc === "price" ? 1 : 3).map((p) => p.productId);
+        const filters = taskToFilters(currentTask.current);
+        currentFilters.current = filters;
+        setMessages((items) => [
+          ...items,
+          { id: nextId.current++, role: "user", text: value },
+          {
+            id: nextId.current++,
+            role: "agent",
+            ...buildReply(sc, ids, undefined, undefined, filters),
+          },
+        ]);
+        setSteps(Array.from({ length: PROGRESS_STEP_COUNT }, () => "done"));
+      } finally {
+        setBusy(false);
       }
-
-      // 每次最多展示 3 件；比价场景只展示 1 件商品的跨平台价格
-      productIds = sc === "price"
-        ? productIds.slice(0, 1)
-        : productIds.slice(0, 3);
-
-      run(value, sc, buildReply(sc, productIds, undefined, undefined, filters));
     },
-    [busy, scenario, messages, run],
+    [busy, scenario, messages, run, lang],
   );
 
   const act = useCallback(
     (action: QuickAction, label: string) => {
       if (busy) return;
-
-      const last = [...messages]
-        .reverse()
-        .find((message) => message.role === "agent");
-
+      const last = [...messages].reverse().find((m) => m.role === "agent");
       if (!last || last.role !== "agent") return;
 
       const filters = last.filters ?? currentFilters.current;
       let nextIds = last.productIds;
 
       if (action === "refresh") {
-        nextIds = last.productIds.map((id) => {
-          const alternative = alternatives(
-            id,
-            last.productIds,
-            filters,
-          )[0];
-          return alternative ?? id;
-        });
+        nextIds = last.productIds.map((id) =>
+          alternatives(id, last.productIds, filters)[0] ?? id,
+        );
       } else if (action === "cheaper") {
         nextIds = last.productIds.map((id) => {
-          const currentPrice = finalPrice(id);
-          return (
-            alternatives(id, last.productIds, filters).find(
-              (alternative) => finalPrice(alternative) < currentPrice,
-            ) ?? id
-          );
+          const price = finalPrice(id);
+          return alternatives(id, last.productIds, filters).find(
+            (candidate) => finalPrice(candidate) < price,
+          ) ?? id;
         });
       } else {
-        // 只有用户没有锁定品类时，才允许追加鞋子
         nextIds = filters.categories?.length
           ? last.productIds
           : applyAction(action, last.productIds);
@@ -331,12 +386,8 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
     (messageId: number, productId: string) => {
       setMessages((items) =>
         items.map((message) => {
-          if (message.id !== messageId || message.role !== "agent") {
-            return message;
-          }
-
+          if (message.id !== messageId || message.role !== "agent") return message;
           const filters = message.filters ?? currentFilters.current;
-
           return {
             id: message.id,
             role: "agent",
@@ -346,6 +397,8 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
               message.note,
               message.outfit,
               filters,
+              message.aiSummary,
+              message.aiReasons,
             ),
           };
         }),
@@ -357,6 +410,7 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
   const reset = useCallback((next: ScenarioId | null = null) => {
     clearTimers();
     currentFilters.current = {};
+    currentTask.current = emptyTask();
     setMessages([]);
     setSteps(idle());
     setBusy(false);
@@ -367,10 +421,12 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
   const clearChat = useCallback(() => {
     clearTimers();
     currentFilters.current = {};
+    currentTask.current = emptyTask();
     setMessages([]);
     setSteps(idle());
     setBusy(false);
     setTaskTitle(null);
+    setScenario(null);
   }, []);
 
   const toggleCart = useCallback((id: string) => {
