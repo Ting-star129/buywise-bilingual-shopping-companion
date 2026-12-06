@@ -56,7 +56,7 @@ export function parseMessage(text: string, scenario: ScenarioId | undefined): Pa
 
   // 只把否定词之前的品类作为正向筛选条件
   // 例如「只推荐大衣，不要毛衣和鞋子」只识别 coat
-  const positiveText = text.split(/不要|不需要|别推荐|排除|去掉|without|exclude/i)[0];
+  const positiveText = text.split(/不要|不需要|别推荐|排除|去掉|without|exclude/i)[0] ?? text;
   const categories = CAT_RX
     .filter(([, rx]) => rx.test(positiveText))
     .map(([category]) => category);

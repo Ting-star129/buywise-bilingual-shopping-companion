@@ -18,7 +18,7 @@ export async function deepseekJson(messages: AiMessage[], opts: { maxTokens: num
     res = await fetch(`${DEEPSEEK_BASE_URL}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: DEEPSEEK_MODEL, messages, response_format: { type: "json_object" }, max_tokens: opts.maxTokens, temperature: opts.temperature, stream: false }),
+      body: JSON.stringify({ model: DEEPSEEK_MODEL, messages, response_format: { type: "json_object" }, max_tokens: opts.maxTokens, reasoning_effort: "low", temperature: opts.temperature, stream: false }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (e) {

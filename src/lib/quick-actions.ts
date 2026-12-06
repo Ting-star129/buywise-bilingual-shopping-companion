@@ -105,3 +105,29 @@ export function applyAction(action: QuickAction, ids: string[]): string[] {
 
 export const availableActions = (ids: string[]): QuickAction[] =>
   QUICK_ACTIONS.filter((a) => applyAction(a, ids).join() !== ids.join());
+
+/** A typed request that means the same as a quick-action chip. A message with a number sets new conditions instead. */
+export function actionFromText(text: string): QuickAction | undefined {
+  if (/\d/.test(text)) return undefined;
+  if (/更便宜|便宜一?点|便宜些|cheaper|less expensive/i.test(text)) return "cheaper";
+  if (/换一批|换一换|换一件|换一个|再推荐一批|再来一批|show (me )?(other|different)|another (one|batch|set)/i.test(text)) return "refresh";
+  return undefined;
+}
+
+/** true when the user asks to compare the products on screen with each other, not one product across stores. */
+export const wantsCompare = (text: string): boolean =>
+  /比较|对比|比一下|compare/i.test(text) && !/平台|抖音|淘宝|京东|小红书|platform|douyin|taobao|\bjd\b|xiaohongshu/i.test(text);
+
+/** Best value among the given products: the highest quality score per yuan of final price. */
+export function bestValue(ids: string[]): string | undefined {
+  let best: string | undefined;
+  let top = -Infinity;
+  for (const id of ids) {
+    const p = getProduct(id);
+    const price = finalPrice(id);
+    if (!p || !Number.isFinite(price) || price <= 0) continue;
+    const value = p.quality / price;
+    if (value > top) { top = value; best = id; }
+  }
+  return best;
+}

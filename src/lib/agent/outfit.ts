@@ -92,7 +92,7 @@ function extractOwnedClothes(input: string): OwnedClothing[] {
 
   if (!ownershipMatch) return [];
 
-  const ownedText = ownershipMatch[1];
+  const ownedText = ownershipMatch[1] ?? "";
 
   const candidates: {
     start: number;

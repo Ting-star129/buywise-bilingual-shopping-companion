@@ -70,7 +70,7 @@ export async function understand(input: UnderstandInput): Promise<UnderstandOutp
     ...input.history,
     { role: "user", content: `Current task: ${hasTask ? describeTask(input.task) : "none"}\nProducts on screen: ${shown.join("; ") || "none"}\nLatest message: ${input.text}` },
   ];
-  const res = await deepseekJson(messages, { maxTokens: 300, temperature: 0 });
+  const res = await deepseekJson(messages, { maxTokens: 2000, temperature: 0 });
   if (!res.ok) return res;
   const parsed = understandSchema.safeParse(res.data);
   if (!parsed.success) { console.error("[shopping-ai] parser output rejected:", parsed.error.message); return { ok: false, error: "bad_output" }; }
@@ -191,7 +191,7 @@ export async function explain(task: SelectTask, lang: Lang): Promise<ExplainOutp
         content: `User request: ${JSON.stringify(request)}\nRanked products: ${JSON.stringify(facts)}`,
       },
     ],
-    { maxTokens: 700, temperature: 0.3 },
+    { maxTokens: 3000, temperature: 0.3 },
   );
 
   if (!res.ok) {
