@@ -109,15 +109,24 @@ export function useShoppingAgent(initialScenario: ScenarioId | null) {
       const sc = scenario ?? inferScenario(v);
 
       if (sc === "outfit") {
-        const outfit = buildDynamicOutfit(v);
+        // 合并此前对话中的用户输入，让衣橱信息可以逐轮补充
+        const previousInputs = messages
+          .filter((message): message is Extract<ChatMessage, { role: "user" }> =>
+            message.role === "user"
+          )
+          .map((message) => message.text);
+
+        const outfitInput = [...previousInputs, v].join("，");
+        const outfit = buildDynamicOutfit(outfitInput);
         const productIds = outfit.gaps.flatMap((gap) => gap.productIds);
+
         run(v, sc, buildReply(sc, productIds, undefined, outfit));
         return;
       }
 
       run(v, sc, buildReply(sc, buildMockReply(sc).productIds));
     },
-    [busy, scenario, run],
+    [busy, scenario, messages, run],
   );
 
   const act = useCallback(
