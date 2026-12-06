@@ -1,5 +1,11 @@
 
-import { CATALOG, CATEGORY_LABEL, type Category, type Text } from "../catalog";
+import {
+  CATALOG,
+  CATEGORY_LABEL,
+  type Category,
+  type Style,
+  type Text,
+} from "../catalog";
 import { bestOffer } from "../pricing";
 
 export type OwnedClothing = {
@@ -65,6 +71,20 @@ const COLORS = [
   "粉色",
 ];
 
+const COLOR_MAP: Record<string, string> = {
+  藏青色: "navy",
+  米白色: "white",
+  深灰色: "grey",
+  浅灰色: "grey",
+  米色: "camel",
+  驼色: "camel",
+  棕色: "brown",
+  黑色: "black",
+  白色: "white",
+  灰色: "grey",
+  蓝色: "navy",
+};
+
 function extractOwnedClothes(input: string): OwnedClothing[] {
   const ownershipMatch = input.match(
     /(?:我衣柜里有|我已经有|我有|衣柜里有|已有|现有单品包括|我的衣柜有)([\s\S]*?)(?=(?:[，,]?\s*(?:我想|想要|想搭配|希望|需要|帮我|请帮我|搭配一套|用于))|[。；;!?！？]|$)/i
@@ -100,7 +120,6 @@ function extractOwnedClothes(input: string): OwnedClothing[] {
     }
   }
 
-  // 优先保留较长的衣物名称，避免同一件衣服重复识别
   candidates.sort(
     (a, b) =>
       a.start - b.start ||
@@ -123,7 +142,6 @@ function extractOwnedClothes(input: string): OwnedClothing[] {
   const seen = new Set<string>();
 
   for (const item of accepted) {
-    // 只在当前单品前面的文本中识别颜色，避免串到上一件衣服
     const previousText = ownedText
       .slice(0, item.start)
       .split(/[、,，和及]/)
@@ -150,14 +168,68 @@ function extractOwnedClothes(input: string): OwnedClothing[] {
   return result;
 }
 
-function recommendProducts(category: Category): string[] {
+// 根据用户表达判断本次穿搭风格
+function detectStyle(input: string): Style | undefined {
+  if (/通勤|上班|职场|办公室|正式/.test(input)) {
+    return "commute";
+  }
+
+  if (/休闲|日常|周末|出游|逛街/.test(input)) {
+    return "casual";
+  }
+
+  return undefined;
+}
+
+// 将已有衣物颜色转换为商品库中的颜色类型
+function getOwnedColors(owned: OwnedClothing[]): string[] {
+  return owned
+    .map((item) => {
+      if (!item.color) return undefined;
+      return COLOR_MAP[item.color];
+    })
+    .filter((color): color is string => Boolean(color));
+}
+
+// 根据品类、风格和颜色偏好排序商品
+function recommendProducts(
+  category: Category,
+  owned: OwnedClothing[],
+  desiredStyle?: Style,
+): string[] {
+  const ownedColors = getOwnedColors(owned);
+  const neutralColors = ["black", "white", "grey"];
+
   return CATALOG
     .filter(
       (product) =>
         product.category === category &&
         bestOffer(product) !== undefined
     )
-    .sort((a, b) => b.quality - a.quality)
+    .map((product) => {
+      let score = product.quality;
+
+      // 优先匹配用户明确提出的穿搭风格
+      if (desiredStyle) {
+        score += product.styles.includes(desiredStyle) ? 2 : -1.5;
+      }
+
+      // 已有衣物颜色相同时适当加分
+      if (ownedColors.includes(product.color)) {
+        score += 0.5;
+      }
+
+      // 中性色作为搭配选择时具有较高的通用性
+      if (neutralColors.includes(product.color)) {
+        score += 0.3;
+      }
+
+      return {
+        id: product.id,
+        score,
+      };
+    })
+    .sort((a, b) => b.score - a.score)
     .slice(0, 2)
     .map((product) => product.id);
 }
@@ -167,7 +239,6 @@ export function buildDynamicOutfit(
 ): DynamicOutfitResult {
   const owned = extractOwnedClothes(input);
 
-  // 没有识别到已有衣物时，不擅自判断用户缺少什么
   if (owned.length === 0) {
     return {
       owned: [],
@@ -182,6 +253,8 @@ export function buildDynamicOutfit(
   const ownedCategories = new Set(
     owned.map((item) => item.category)
   );
+
+  const desiredStyle = detectStyle(input);
 
   // 有连衣裙时，不强制推荐裤子或上衣
   const requiredCategories: Category[] =
@@ -198,12 +271,16 @@ export function buildDynamicOutfit(
         zh: `根据你提供的衣橱信息，暂未识别到${CATEGORY_LABEL[category].zh}，可以考虑补充。`,
         en: `No ${CATEGORY_LABEL[category].en.toLowerCase()} was identified in your wardrobe details.`,
       },
-      productIds: recommendProducts(category),
+      productIds: recommendProducts(
+        category,
+        owned,
+        desiredStyle
+      ),
     }));
 
   const summary: Text = {
-    zh: `已识别到 ${owned.length} 件已有单品。搭配时优先使用你的衣物，只补充真正缺少的品类。`,
-    en: `Identified ${owned.length} owned items. Your clothes are prioritised, and only missing categories are suggested.`,
+    zh: `已识别到 ${owned.length} 件已有单品。搭配时优先使用你的衣物，并结合${desiredStyle === "commute" ? "通勤风格" : desiredStyle === "casual" ? "休闲风格" : "现有衣物颜色"}筛选补充商品。`,
+    en: `Identified ${owned.length} owned items. Recommendations consider your existing clothes and ${desiredStyle ?? "wardrobe"} preferences.`,
   };
 
   return { owned, gaps, summary };
