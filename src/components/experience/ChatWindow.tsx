@@ -29,6 +29,24 @@ type Props = {
   onAction: (action: QuickAction, label: string) => void;
 };
 
+// 无匹配商品提示
+function EmptyProducts({ lang }: { lang: "zh" | "en" }) {
+  return (
+    <div className="col-span-full rounded-2xl border border-border bg-surface p-5">
+      <p className="text-sm font-medium">
+        {lang === "zh"
+          ? "暂时没有找到符合条件的商品"
+          : "No products match your current filters"}
+      </p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {lang === "zh"
+          ? "当前商品库中没有同时满足品类和预算要求的商品。你可以适当提高预算，或调整商品品类。"
+          : "No products in the current catalog meet both your category and budget requirements. Try increasing your budget or changing the category."}
+      </p>
+    </div>
+  );
+}
+
 // 比价结论卡片
 function PriceVerdict({
   bestPlatform,
@@ -378,7 +396,32 @@ export function ChatWindow(p: Props) {
                             lang={lang}
                           />
                           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                            {m.productIds.map((id) => {
+                            {m.productIds.length === 0 ? (
+                              <EmptyProducts lang={lang} />
+                            ) : (
+                              m.productIds.map((id) => {
+                                const prod = PRODUCTS[id];
+                                return prod ? (
+                                  <ProductCard
+                                    key={id}
+                                    product={prod}
+                                    added={p.cart.includes(id)}
+                                    onToggle={() => p.onToggleCart(id)}
+                                    {...(alternatives(id, m.productIds, m.filters).length > 0
+                                      ? { onSwap: () => p.onSwap(m.id, id) }
+                                      : {})}
+                                  />
+                                ) : null;
+                              })
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                          {m.productIds.length === 0 ? (
+                            <EmptyProducts lang={lang} />
+                          ) : (
+                            m.productIds.map((id) => {
                               const prod = PRODUCTS[id];
                               return prod ? (
                                 <ProductCard
@@ -386,30 +429,13 @@ export function ChatWindow(p: Props) {
                                   product={prod}
                                   added={p.cart.includes(id)}
                                   onToggle={() => p.onToggleCart(id)}
-                                  {...(alternatives(id, m.productIds).length > 0
+                                  {...(alternatives(id, m.productIds, m.filters).length > 0
                                     ? { onSwap: () => p.onSwap(m.id, id) }
                                     : {})}
                                 />
                               ) : null;
-                            })}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                          {m.productIds.map((id) => {
-                            const prod = PRODUCTS[id];
-                            return prod ? (
-                              <ProductCard
-                                key={id}
-                                product={prod}
-                                added={p.cart.includes(id)}
-                                onToggle={() => p.onToggleCart(id)}
-                                {...(alternatives(id, m.productIds).length > 0
-                                  ? { onSwap: () => p.onSwap(m.id, id) }
-                                  : {})}
-                              />
-                            ) : null;
-                          })}
+                            })
+                          )}
                         </div>
                       )}
 
