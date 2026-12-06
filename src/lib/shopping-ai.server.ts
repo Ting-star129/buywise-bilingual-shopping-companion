@@ -119,43 +119,115 @@ Rules:
 4. The data is a demo catalog: never call it live prices, real reviews or real sales.
 5. Write in ${lang === "zh" ? "Simplified Chinese" : "English"}. Output json only.`;
 
+
 export async function explain(task: SelectTask, lang: Lang): Promise<ExplainOutput> {
   const picks = selectProducts(task).picks.slice(0, MAX_PICKS);
-  if (picks.length === 0) return { ok: true, explanation: { summary: "", comparison: "", verdict: "", items: [] }, model: DEEPSEEK_MODEL };
+
+  if (picks.length === 0) {
+    return {
+      ok: true,
+      explanation: {
+        summary: lang === "zh" ? "没有找到符合条件的商品。" : "No matching products found.",
+        comparison: "",
+        verdict: "",
+        items: [],
+      },
+      model: DEEPSEEK_MODEL,
+    };
+  }
+
   const facts = picks.flatMap((k, i) => {
     const p = getProduct(k.productId);
     return p ? [{
-      id: p.id, rank: i + 1, name: p.name[lang], brand: p.brand, category: CATEGORY_LABEL[p.category][lang],
-      material: MATERIAL_LABEL[p.material][lang], material_detail: p.materialNote[lang], fleece_lined: p.fleece === true,
-      color: COLOR_LABEL[p.color][lang], styles: p.styles.map((s) => STYLE_LABEL[s][lang]), quality_rating_out_of_5: p.quality,
-      platform: k.platform, list_price: k.price, final_price: k.final, match_percent: k.match,
-      matched: k.matched, unmatched: k.unmatched, highlight: p.highlight[lang], caution: p.risk[lang],
+      id: p.id,
+      rank: i + 1,
+      name: p.name[lang],
+      brand: p.brand,
+      category: CATEGORY_LABEL[p.category][lang],
+      material: MATERIAL_LABEL[p.material][lang],
+      material_detail: p.materialNote[lang],
+      color: COLOR_LABEL[p.color][lang],
+      platform: k.platform,
+      list_price: k.price,
+      final_price: k.final,
+      match_percent: k.match,
+      matched: k.matched,
+      unmatched: k.unmatched,
+      highlight: p.highlight[lang],
+      caution: p.risk[lang],
     }] : [];
   });
+
   const request = {
-    category: task.category ? CATEGORY_LABEL[task.category][lang] : null, budget: task.budget ?? null,
-    budget_rule: task.budget === undefined ? null : task.budgetStrict ? "hard ceiling" : "around this amount",
-    style: task.styles.map((s) => STYLE_LABEL[s][lang]), material: task.materials.map((m) => MATERIAL_LABEL[m][lang]),
-    color: task.colors.map((c) => COLOR_LABEL[c][lang]), platform_only: task.platforms, must_have: task.mustHave,
+    category: task.category ? CATEGORY_LABEL[task.category][lang] : null,
+    budget: task.budget ?? null,
+    budget_rule: task.budget === undefined
+      ? null
+      : task.budgetStrict ? "hard ceiling" : "around this amount",
+    style: task.styles.map((s) => STYLE_LABEL[s][lang]),
+    material: task.materials.map((m) => MATERIAL_LABEL[m][lang]),
+    color: task.colors.map((c) => COLOR_LABEL[c][lang]),
+    platform_only: task.platforms,
+    must_have: task.mustHave,
   };
+
+  // 即使 DeepSeek 解释失败，也保留本地筛选得到的真实商品结果。
+  const fallbackSummary = lang === "zh"
+    ? `已根据你的条件，从商品库中筛选出 ${picks.length} 件候选商品。`
+    : `${picks.length} products were selected from the catalog based on your filters.`;
+
+  const fallback: Explanation = {
+    summary: fallbackSummary,
+    comparison: "",
+    verdict: "",
+    items: [],
+  };
+
   const res = await deepseekJson(
-    [{ role: "system", content: explainSystem(lang) }, { role: "user", content: `User request: ${JSON.stringify(request)}\nRanked products: ${JSON.stringify(facts)}` }],
+    [
+      { role: "system", content: explainSystem(lang) },
+      {
+        role: "user",
+        content: `User request: ${JSON.stringify(request)}\nRanked products: ${JSON.stringify(facts)}`,
+      },
+    ],
     { maxTokens: 700, temperature: 0.3 },
   );
-  if (!res.ok) return res;
-  const parsed = explainSchema.safeParse(res.data);
-  if (!explanation.summary && !explanation.verdict && items.length === 0) {
-  explanation.summary = lang === "zh"
-    ? "已根据你的筛选条件，从商品库中完成商品匹配。"
-    : "Products have been matched against your filters.";
-}
 
-  // Anything that states a number the program did not supply is dropped rather than shown.
+  if (!res.ok) {
+    console.warn("[shopping-ai] explanation request failed:", res.error);
+    return { ok: true, explanation: fallback, model: DEEPSEEK_MODEL };
+  }
+
+  const parsed = explainSchema.safeParse(res.data);
+
+  if (!parsed.success) {
+    console.warn("[shopping-ai] explanation output rejected:", parsed.error.message);
+    return { ok: true, explanation: fallback, model: DEEPSEEK_MODEL };
+  }
+
   const allowed = allowedNumbers(task, picks);
-  const keep = (s: string) => (isGrounded(s, allowed) ? s.trim() : "");
-  const ids = new Set(picks.map((k) => k.productId));
-  const items = parsed.data.items.filter((it) => ids.has(it.id)).map((it) => ({ productId: it.id, reason: keep(it.reason) })).filter((it) => it.reason);
-  const explanation: Explanation = { summary: keep(parsed.data.summary), comparison: keep(parsed.data.comparison), verdict: keep(parsed.data.verdict), items };
-  if (!explanation.summary && !explanation.verdict && items.length === 0) return { ok: false, error: "bad_output" };
-  return { ok: true, explanation, model: DEEPSEEK_MODEL };
+  const keep = (s: string) => isGrounded(s, allowed) ? s.trim() : "";
+  const validIds = new Set(picks.map((p) => p.productId));
+
+  const items = parsed.data.items
+    .filter((item) => validIds.has(item.id))
+    .map((item) => ({
+      productId: item.id,
+      reason: keep(item.reason),
+    }))
+    .filter((item) => item.reason.length > 0);
+
+  const explanation: Explanation = {
+    summary: keep(parsed.data.summary) || fallbackSummary,
+    comparison: keep(parsed.data.comparison),
+    verdict: keep(parsed.data.verdict),
+    items,
+  };
+
+  return {
+    ok: true,
+    explanation,
+    model: DEEPSEEK_MODEL,
+  };
 }
